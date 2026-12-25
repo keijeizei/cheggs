@@ -92,6 +92,7 @@
           top: `${movingPiece.top}px`,
           '--move-from-x': `${movingPiece.fromX}px`,
           '--move-from-y': `${movingPiece.fromY}px`,
+          animationDuration: `${MOVE_STEP_DURATION}ms`,
         }"
         @animationend="finishMoveAnimation(movingPiece.id)"
       ></div>
@@ -103,6 +104,8 @@
         :style="{
           left: `${capturedPiece.left}px`,
           top: `${capturedPiece.top}px`,
+          animationDelay: `${capturedPiece.delay}ms`,
+          animationDuration: `${CAPTURE_FADE_DURATION}ms`,
         }"
         @animationend="finishCaptureAnimation(capturedPiece.id)"
       ></div>
@@ -366,36 +369,87 @@ class Board {
     return this.grid[x][y];
   }
 
-  moveEgg(egg, newX, newY) {
-    this.grid[egg.x_pos][egg.y_pos] = null;
+  /**
+   * Build the step-by-step path of a move. For captures, each captured cell is
+   * the midpoint between the current cell and the landing cell.
+   * @returns {Array} - Array of steps with from/to coords and captured egg info
+   */
+  getMoveSteps(egg, newX, newY) {
+    const move = egg.available_moves[newX][newY];
 
-    // if the move is a capture (array), capture all the eggs to be captured
-    if (Array.isArray(egg.available_moves[newX][newY])) {
-      for (const captures of egg.available_moves[newX][newY]) {
-        const capturedEgg = this.getEggAt(captures.x, captures.y);
-        capturedEgg.is_captured = true;
-        if (capturedEgg.color === "white") {
-          blackScore.value++;
-        } else {
-          whiteScore.value++;
-        }
-        this.grid[captures.x][captures.y] = null;
-      }
+    if (!Array.isArray(move)) {
+      return [
+        {
+          fromX: egg.x_pos,
+          fromY: egg.y_pos,
+          toX: newX,
+          toY: newY,
+          captured: null,
+        },
+      ];
     }
 
-    console.log(
-      convertCoordToNotation(egg.x_pos, egg.y_pos),
-      "-",
-      convertCoordToNotation(newX, newY)
-    );
+    const steps = [];
+    let fromX = egg.x_pos;
+    let fromY = egg.y_pos;
 
-    egg.x_pos = newX;
-    egg.y_pos = newY;
+    for (const capture of move) {
+      const toX = capture.x * 2 - fromX;
+      const toY = capture.y * 2 - fromY;
+      const capturedEgg = this.getEggAt(capture.x, capture.y);
 
-    this.grid[newX][newY] = egg;
+      steps.push({
+        fromX,
+        fromY,
+        toX,
+        toY,
+        captured: {
+          x: capture.x,
+          y: capture.y,
+          color: capturedEgg?.color,
+        },
+      });
 
-    this.selected_egg.is_selected = false;
-    this.selected_egg = null;
+      fromX = toX;
+      fromY = toY;
+    }
+
+    return steps;
+  }
+
+  moveEgg(egg, newX, newY) {
+    const steps = this.getMoveSteps(egg, newX, newY);
+
+    for (const step of steps) {
+      this.grid[step.fromX][step.fromY] = null;
+
+      if (step.captured) {
+        const capturedEgg = this.getEggAt(step.captured.x, step.captured.y);
+        if (capturedEgg) {
+          capturedEgg.is_captured = true;
+          if (capturedEgg.color === "white") {
+            blackScore.value++;
+          } else {
+            whiteScore.value++;
+          }
+          this.grid[step.captured.x][step.captured.y] = null;
+        }
+      }
+
+      egg.x_pos = step.toX;
+      egg.y_pos = step.toY;
+      this.grid[step.toX][step.toY] = egg;
+
+      console.log(
+        convertCoordToNotation(step.fromX, step.fromY),
+        "-",
+        convertCoordToNotation(step.toX, step.toY)
+      );
+    }
+
+    this.deselectEgg();
+
+    return steps;
   }
 
   /**
@@ -476,6 +530,15 @@ const capturedPieces = ref([]);
 let movingPieceId = 0;
 let capturedPieceId = 0;
 
+const MOVE_STEP_DURATION = 250;
+const MOVE_STEP_PAUSE = 250;
+const CAPTURE_FADE_DURATION = 250;
+const isMoveAnimating = ref(false);
+const moveAnimationResolvers = new Map();
+let animationGeneration = 0;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const getCellRect = (row, col) => {
   const cell = trayRef.value?.querySelector(
     `.cell[data-row="${row}"][data-col="${col}"]`
@@ -495,11 +558,27 @@ const getPiecePosition = (row, col) => {
   };
 };
 
-const animateMove = (egg, fromX, fromY, toX, toY) => {
-  const fromRect = getCellRect(fromX, fromY);
-  const toRect = getCellRect(toX, toY);
+const finishMoveAnimation = (id) => {
+  const pending = moveAnimationResolvers.get(id);
+  if (pending) {
+    clearTimeout(pending.timeout);
+    moveAnimationResolvers.delete(id);
+    pending.resolve(id);
+  }
+};
+
+const removeMovingPiece = (id) => {
+  const index = movingPieces.value.findIndex((piece) => piece.id === id);
+  if (index !== -1) {
+    movingPieces.value.splice(index, 1);
+  }
+};
+
+const animateStep = (egg, step) => {
+  const fromRect = getCellRect(step.fromX, step.fromY);
+  const toRect = getCellRect(step.toX, step.toY);
   const trayRect = trayRef.value?.getBoundingClientRect();
-  if (!fromRect || !toRect || !trayRect) return;
+  if (!fromRect || !toRect || !trayRect) return Promise.resolve();
 
   const pieceSize = 40;
   const fromCenterX = fromRect.left + fromRect.width / 2;
@@ -507,9 +586,9 @@ const animateMove = (egg, fromX, fromY, toX, toY) => {
   const toCenterX = toRect.left + toRect.width / 2;
   const toCenterY = toRect.top + toRect.height / 2;
 
-  egg.is_animating = true;
+  const id = ++movingPieceId;
   movingPieces.value.push({
-    id: ++movingPieceId,
+    id,
     egg,
     color: egg.color,
     left: toCenterX - trayRect.left - pieceSize / 2,
@@ -517,25 +596,14 @@ const animateMove = (egg, fromX, fromY, toX, toY) => {
     fromX: fromCenterX - toCenterX,
     fromY: fromCenterY - toCenterY,
   });
-};
 
-const finishMoveAnimation = (id) => {
-  const index = movingPieces.value.findIndex((piece) => piece.id === id);
-  if (index === -1) return;
-  const [piece] = movingPieces.value.splice(index, 1);
-  piece.egg.is_animating = false;
-};
-
-const animateCaptures = (captures) => {
-  for (const capture of captures) {
-    const position = getPiecePosition(capture.x, capture.y);
-    if (!position) continue;
-    capturedPieces.value.push({
-      id: ++capturedPieceId,
-      color: capture.color,
-      ...position,
-    });
-  }
+  return new Promise((resolve) => {
+    const timeout = setTimeout(
+      () => finishMoveAnimation(id),
+      MOVE_STEP_DURATION + 100
+    );
+    moveAnimationResolvers.set(id, { resolve, timeout });
+  });
 };
 
 const finishCaptureAnimation = (id) => {
@@ -543,6 +611,67 @@ const finishCaptureAnimation = (id) => {
   if (index !== -1) {
     capturedPieces.value.splice(index, 1);
   }
+};
+
+const animateMoveSteps = async (egg, steps) => {
+  if (!steps.length) return;
+
+  const generation = ++animationGeneration;
+  isMoveAnimating.value = true;
+  egg.is_animating = true;
+
+  // Keep each captured egg visible until the moving egg jumps over it.
+  steps.forEach((step, index) => {
+    if (!step.captured) return;
+    const position = getPiecePosition(step.captured.x, step.captured.y);
+    if (!position) return;
+    capturedPieces.value.push({
+      id: ++capturedPieceId,
+      color: step.captured.color,
+      ...position,
+      delay:
+        index * (MOVE_STEP_DURATION + MOVE_STEP_PAUSE) +
+        MOVE_STEP_DURATION / 2,
+    });
+  });
+
+  try {
+    for (let index = 0; index < steps.length; index++) {
+      if (generation !== animationGeneration) return;
+      const stepId = await animateStep(egg, steps[index]);
+      if (generation !== animationGeneration) return;
+
+      // Pause on the landing cell before jumping to the next capture.
+      if (index < steps.length - 1) {
+        await wait(MOVE_STEP_PAUSE);
+        if (generation !== animationGeneration) return;
+      }
+
+      removeMovingPiece(stepId);
+    }
+  } finally {
+    if (generation === animationGeneration) {
+      egg.is_animating = false;
+      isMoveAnimating.value = false;
+    }
+  }
+};
+
+const cancelAnimations = () => {
+  animationGeneration++;
+  isMoveAnimating.value = false;
+
+  for (const pending of moveAnimationResolvers.values()) {
+    clearTimeout(pending.timeout);
+    pending.resolve();
+  }
+  moveAnimationResolvers.clear();
+
+  for (const movingPiece of movingPieces.value) {
+    movingPiece.egg.is_animating = false;
+  }
+  movingPieces.value = [];
+  capturedPieces.value = [];
 };
 
 // recalculate available moves when the settings change
@@ -555,7 +684,7 @@ watch(
 );
 
 const handleCellClick = (rowIndex, colIndex) => {
-  if (winner.value) return;
+  if (winner.value || isMoveAnimating.value) return;
 
   const selected_egg = board.getEggAt(rowIndex, colIndex);
 
@@ -565,20 +694,8 @@ const handleCellClick = (rowIndex, colIndex) => {
   ) {
     // MAKING A MOVE
     const eggToMove = board.selected_egg;
-    const fromX = eggToMove.x_pos;
-    const fromY = eggToMove.y_pos;
-    const captures = Array.isArray(
-      eggToMove.available_moves[rowIndex][colIndex]
-    )
-      ? eggToMove.available_moves[rowIndex][colIndex].map((capture) => ({
-          ...capture,
-          color: board.getEggAt(capture.x, capture.y)?.color,
-        }))
-      : [];
-
-    board.moveEgg(eggToMove, rowIndex, colIndex);
-    animateMove(eggToMove, fromX, fromY, rowIndex, colIndex);
-    animateCaptures(captures);
+    const steps = board.moveEgg(eggToMove, rowIndex, colIndex);
+    animateMoveSteps(eggToMove, steps);
 
     // check for winner
     let possible_winner = board.checkForWinner();
@@ -621,11 +738,7 @@ const handleCellClick = (rowIndex, colIndex) => {
 };
 
 const restartGame = () => {
-  for (const movingPiece of movingPieces.value) {
-    movingPiece.egg.is_animating = false;
-  }
-  movingPieces.value = [];
-  capturedPieces.value = [];
+  cancelAnimations();
   board.reset();
   currentPlayer.value = "white";
   whiteScore.value = 0;
