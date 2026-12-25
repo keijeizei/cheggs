@@ -19,21 +19,16 @@
 
   <div class="container">
     <div
-      :class="{ 'current-player-container': true, shake: isContainerShaking }"
+      class="player-container"
+      :class="{
+        active: !winner && currentPlayer === 'black',
+        winner: winner === 'black',
+        loser: winner === 'white',
+        shake: isContainerShaking && !winner && currentPlayer === 'black',
+      }"
     >
-      <template v-if="!winner">
-        <div v-if="currentPlayer === 'white'" class="piece white"></div>
-        <div v-else class="piece black"></div>
-        <p>to move</p>
-      </template>
-      <template v-else>
-        <div v-if="winner === 'white'" class="piece white"></div>
-        <div v-else-if="winner === 'black'" class="piece black"></div>
-        <p>wins!</p>
-      </template>
-    </div>
-    <div class="taken-container">
-      <div v-for="taken in blackScore" :key="taken" class="piece white"></div>
+      <div class="piece black"></div>
+      <p class="player-name">{{ playerNames.black }}</p>
     </div>
 
     <div class="tray-container" ref="trayRef">
@@ -78,6 +73,11 @@
                 board.selected_egg.available_moves[rowIndex][colIndex]
               "
               class="piece available-move"
+              :class="{
+                'capture-move': Array.isArray(
+                  board.selected_egg.available_moves[rowIndex][colIndex]
+                ),
+              }"
             ></div>
           </div>
         </div>
@@ -111,8 +111,17 @@
       ></div>
     </div>
 
-    <div class="taken-container">
-      <div v-for="taken in whiteScore" :key="taken" class="piece black"></div>
+    <div
+      class="player-container"
+      :class="{
+        active: !winner && currentPlayer === 'white',
+        winner: winner === 'white',
+        loser: winner === 'black',
+        shake: isContainerShaking && !winner && currentPlayer === 'white',
+      }"
+    >
+      <div class="piece white"></div>
+      <p class="player-name">{{ playerNames.white }}</p>
     </div>
     <button @click="toggleModal">Settings</button>
     <button :class="{ 'green-bg': winner }" @click="restartGame">
@@ -427,11 +436,6 @@ class Board {
         const capturedEgg = this.getEggAt(step.captured.x, step.captured.y);
         if (capturedEgg) {
           capturedEgg.is_captured = true;
-          if (capturedEgg.color === "white") {
-            blackScore.value++;
-          } else {
-            whiteScore.value++;
-          }
           this.grid[step.captured.x][step.captured.y] = null;
         }
       }
@@ -509,9 +513,12 @@ class Board {
 
 let board = reactive(new Board());
 let currentPlayer = ref("white");
-let whiteScore = ref(0);
-let blackScore = ref(0);
 let winner = ref(null);
+
+const playerNames = reactive({
+  white: "Player 1",
+  black: "Player 2",
+});
 
 let isContainerShaking = ref(false);
 
@@ -723,12 +730,12 @@ const handleCellClick = (rowIndex, colIndex) => {
     const clicked_selected_egg = selected_egg === board.selected_egg;
     board.deselectEgg();
 
-    if (
-      !clicked_selected_egg &&
-      selected_egg &&
-      selected_egg.color !== currentPlayer.value
-    ) {
-      shakeContainer();
+    if (!clicked_selected_egg && selected_egg) {
+      if (selected_egg.color === currentPlayer.value) {
+        board.selectEgg(selected_egg);
+      } else {
+        shakeContainer();
+      }
     }
   } else if (selected_egg && selected_egg.color === currentPlayer.value) {
     board.selectEgg(selected_egg);
@@ -741,8 +748,6 @@ const restartGame = () => {
   cancelAnimations();
   board.reset();
   currentPlayer.value = "white";
-  whiteScore.value = 0;
-  blackScore.value = 0;
   winner.value = null;
   board.calculateAllPossibleMoves();
   console.log("Game restarted");
@@ -785,10 +790,10 @@ button {
   width: 320px;
   margin: 3px;
   padding: 10px 20px;
-  border: 1px solid #353c4e;
+  border: 1px solid #2b4a6e;
   border-radius: 5px;
-  background-color: #232836;
-  color: #e8ebf2;
+  background-color: #152b45;
+  color: #dbe8f8;
   font-size: 16px;
   cursor: pointer;
   transition:
@@ -798,9 +803,9 @@ button {
 }
 
 button:hover {
-  color: #1b1410;
-  background-color: #eca075;
-  border-color: #eca075;
+  color: #f1f7ff;
+  background-color: #3c6ea8;
+  border-color: #5f93ce;
 }
 
 .container {
@@ -848,12 +853,12 @@ button:hover {
 }
 
 .tray .piece {
-  box-shadow: 0 0 10px 0px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 0 10px 0px rgba(3, 9, 18, 0.75);
 }
 
-.taken-container .piece,
-.current-player-container .piece {
+.player-container .piece {
   filter: brightness(1.1);
+  flex-shrink: 0;
 }
 
 .white {
@@ -867,23 +872,31 @@ button:hover {
 .selected-piece {
   filter: brightness(1.3);
   box-shadow:
-    0 0 10px 0px rgba(0, 0, 0, 0.75),
-    0 0 18px 6px rgba(255, 240, 180, 0.9);
+    0 0 10px 0px rgba(3, 9, 18, 0.75),
+    0 0 18px 6px rgba(160, 205, 255, 0.9);
 }
 
 .available-move {
   position: absolute;
   width: 20px;
   height: 20px;
+  box-sizing: border-box;
   border-radius: 50%;
-  background: #71e382;
+  background: #9cc9ff;
+  box-shadow: 0 0 6px rgba(107, 160, 221, 0.8);
+}
+
+.available-move.capture-move {
+  background: transparent;
+  border: 5px solid #9cc9ff;
+  box-shadow: none;
 }
 
 .moving-piece {
   position: absolute;
   z-index: 2;
   pointer-events: none;
-  box-shadow: 0 0 10px 0px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 0 10px 0px rgba(3, 9, 18, 0.75);
   animation: pieceMove 0.25s ease-out forwards;
 }
 
@@ -900,7 +913,7 @@ button:hover {
   position: absolute;
   z-index: 1;
   pointer-events: none;
-  box-shadow: 0 0 10px 0px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 0 10px 0px rgba(3, 9, 18, 0.75);
   animation: capturedPieceFade 0.35s ease-out forwards;
 }
 
@@ -915,52 +928,80 @@ button:hover {
   }
 }
 
-.current-player-container {
+.player-container {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 10px;
+  width: 320px;
+  box-sizing: border-box;
   margin: 10px;
+  padding: 8px 12px;
+  background-color: #0f1d30;
+  border: 1px solid #24405f;
+  border-radius: 8px;
+  box-shadow: inset 0 0 10px rgba(2, 7, 14, 0.45);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 
-.taken-container {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  justify-content: center;
-  width: 320px;
-  min-height: 40px;
-  margin: 10px;
-  padding: 5px;
-  background-color: #1a1e29;
-  border: 1px solid #343b4d;
-  border-radius: 8px;
-  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.3);
+.player-name {
+  margin: 0;
+  color: #dbe8f8;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.player-container.active {
+  background-color: #1c3656;
+  border-color: #6b9bd1;
+  box-shadow:
+    inset 0 0 10px rgba(2, 7, 14, 0.3),
+    0 0 12px rgba(74, 127, 190, 0.35);
+}
+
+.player-container.winner {
+  background-color: #6b9bd1;
+  border-color: #9fc4ee;
+}
+
+.player-container.winner .player-name {
+  color: #071a2f;
+}
+
+.player-container.loser {
+  background-color: #132235;
+  border-color: #22374f;
+}
+
+.player-container.loser .player-name {
+  color: #7891ad;
 }
 
 .about-text {
   margin-top: 20px;
   font-size: 14px;
   text-align: center;
-  color: white;
+  color: #c8dcf2;
   font-family: sans-serif;
 }
 
 .about-text a {
-  color: white;
+  color: #8fbceb;
   text-decoration: underline;
 }
 
 /* COLORS */
 .green-bg {
-  background-color: #71e382;
-  border-color: #71e382;
-  color: #102415;
+  background-color: #6b9bd1;
+  border-color: #8fbceb;
+  color: #071a2f;
 }
 
 .green-bg:hover {
-  background-color: #8aec98;
-  border-color: #8aec98;
-  color: #102415;
+  background-color: #82afe0;
+  border-color: #a3c9ef;
+  color: #071a2f;
 }
 
 /* EFFECTS */

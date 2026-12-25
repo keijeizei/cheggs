@@ -22,7 +22,7 @@ const props = defineProps({
   left: 0;
   width: 100%;
   height: 100%;
-  background-color: rgba(5, 7, 12, 0.65);
+  background-color: rgba(4, 9, 17, 0.72);
   /* backdrop-filter: blur(1px); */
   display: flex;
   justify-content: center;
@@ -33,20 +33,20 @@ const props = defineProps({
   display: flex;
   flex-direction: column;
   padding: 30px 20px;
-  background-color: rgba(24, 28, 38, 0.92);
+  background-color: rgba(13, 26, 44, 0.94);
   backdrop-filter: blur(8px);
-  border: 1px solid #343b4d;
+  border: 1px solid #2a4568;
   border-radius: 8px;
-  box-shadow: 5px 10px 25px rgba(0, 0, 0, 0.55);
+  box-shadow: 5px 10px 25px rgba(0, 4, 10, 0.6);
 }
 
 .close-button {
   margin-top: 20px;
   padding: 10px 20px;
-  border: 1px solid #3d455a;
+  border: 1px solid #335780;
   border-radius: 5px;
-  background-color: #262c3b;
-  color: #e8ebf2;
+  background-color: #18304d;
+  color: #dbe8f8;
   font-size: 16px;
   cursor: pointer;
   transition:
@@ -55,7 +55,7 @@ const props = defineProps({
 }
 
 .close-button:hover {
-  background-color: #323a4d;
-  border-color: #4a5470;
+  background-color: #23446a;
+  border-color: #4f7eaf;
 }
 </style>
