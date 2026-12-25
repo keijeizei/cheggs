@@ -672,17 +672,22 @@ button {
   width: 320px;
   margin: 3px;
   padding: 10px 20px;
-  border: none;
+  border: 1px solid #353c4e;
   border-radius: 5px;
-  background-color: #ccc;
-  color: #232323;
+  background-color: #232836;
+  color: #e8ebf2;
   font-size: 16px;
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 button:hover {
-  color: white;
+  color: #1b1410;
   background-color: #eca075;
+  border-color: #eca075;
 }
 
 .container {
@@ -813,10 +818,10 @@ button:hover {
   min-height: 40px;
   margin: 10px;
   padding: 5px;
-  /* background-color: #ccc; */
-  border: 1px solid #ccc;
+  background-color: #1a1e29;
+  border: 1px solid #343b4d;
   border-radius: 8px;
-  /* box-shadow: inset 0 0 10px #aaa; */
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.3);
 }
 
 .about-text {
@@ -835,6 +840,14 @@ button:hover {
 /* COLORS */
 .green-bg {
   background-color: #71e382;
+  border-color: #71e382;
+  color: #102415;
+}
+
+.green-bg:hover {
+  background-color: #8aec98;
+  border-color: #8aec98;
+  color: #102415;
 }
 
 /* EFFECTS */
