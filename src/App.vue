@@ -36,7 +36,7 @@
       <div v-for="taken in blackScore" :key="taken" class="piece white"></div>
     </div>
 
-    <div class="tray-container">
+    <div class="tray-container" ref="trayRef">
       <img src="/src/assets/tray.png" alt="tray" class="tray-bg" />
       <div class="tray">
         <div v-for="(row, rowIndex) in board.grid" :key="rowIndex" class="row">
@@ -44,12 +44,14 @@
             v-for="(egg, colIndex) in row"
             :key="colIndex"
             class="cell"
+            :data-row="rowIndex"
+            :data-col="colIndex"
             @click="handleCellClick(rowIndex, colIndex)"
             @dragover.prevent
             @drop="handleCellClick(rowIndex, colIndex)"
           >
             <div
-              v-if="egg && egg.color === 'white'"
+              v-if="egg && egg.color === 'white' && !egg.is_animating"
               :class="{
                 piece: true,
                 white: true,
@@ -60,7 +62,7 @@
               @dragend="handleCellClick(rowIndex, colIndex)"
             ></div>
             <div
-              v-else-if="egg && egg.color === 'black'"
+              v-else-if="egg && egg.color === 'black' && !egg.is_animating"
               :class="{
                 piece: true,
                 black: true,
@@ -80,6 +82,30 @@
           </div>
         </div>
       </div>
+      <div
+        v-for="movingPiece in movingPieces"
+        :key="movingPiece.id"
+        class="piece moving-piece"
+        :class="movingPiece.color"
+        :style="{
+          left: `${movingPiece.left}px`,
+          top: `${movingPiece.top}px`,
+          '--move-from-x': `${movingPiece.fromX}px`,
+          '--move-from-y': `${movingPiece.fromY}px`,
+        }"
+        @animationend="finishMoveAnimation(movingPiece.id)"
+      ></div>
+      <div
+        v-for="capturedPiece in capturedPieces"
+        :key="capturedPiece.id"
+        class="piece captured-piece"
+        :class="capturedPiece.color"
+        :style="{
+          left: `${capturedPiece.left}px`,
+          top: `${capturedPiece.top}px`,
+        }"
+        @animationend="finishCaptureAnimation(capturedPiece.id)"
+      ></div>
     </div>
 
     <div class="taken-container">
@@ -114,6 +140,7 @@ class Egg {
     this.y_pos = y_pos;
     this.is_selected = false;
     this.is_captured = is_captured;
+    this.is_animating = false;
     // moves are stored as 1, captures are stored as an array of coordinates
     this.available_moves = Array(MAX_ROWS)
       .fill()
@@ -328,6 +355,13 @@ class Board {
     this.selected_egg.is_selected = true;
   }
 
+  deselectEgg() {
+    if (this.selected_egg) {
+      this.selected_egg.is_selected = false;
+      this.selected_egg = null;
+    }
+  }
+
   getEggAt(x, y) {
     return this.grid[x][y];
   }
@@ -436,6 +470,81 @@ let settings = ref({
 
 let is_modal_open = ref(false);
 
+const trayRef = ref(null);
+const movingPieces = ref([]);
+const capturedPieces = ref([]);
+let movingPieceId = 0;
+let capturedPieceId = 0;
+
+const getCellRect = (row, col) => {
+  const cell = trayRef.value?.querySelector(
+    `.cell[data-row="${row}"][data-col="${col}"]`
+  );
+  return cell ? cell.getBoundingClientRect() : null;
+};
+
+const getPiecePosition = (row, col) => {
+  const cellRect = getCellRect(row, col);
+  const trayRect = trayRef.value?.getBoundingClientRect();
+  if (!cellRect || !trayRect) return null;
+
+  const pieceSize = 40;
+  return {
+    left: cellRect.left + cellRect.width / 2 - trayRect.left - pieceSize / 2,
+    top: cellRect.top + cellRect.height / 2 - trayRect.top - pieceSize / 2,
+  };
+};
+
+const animateMove = (egg, fromX, fromY, toX, toY) => {
+  const fromRect = getCellRect(fromX, fromY);
+  const toRect = getCellRect(toX, toY);
+  const trayRect = trayRef.value?.getBoundingClientRect();
+  if (!fromRect || !toRect || !trayRect) return;
+
+  const pieceSize = 40;
+  const fromCenterX = fromRect.left + fromRect.width / 2;
+  const fromCenterY = fromRect.top + fromRect.height / 2;
+  const toCenterX = toRect.left + toRect.width / 2;
+  const toCenterY = toRect.top + toRect.height / 2;
+
+  egg.is_animating = true;
+  movingPieces.value.push({
+    id: ++movingPieceId,
+    egg,
+    color: egg.color,
+    left: toCenterX - trayRect.left - pieceSize / 2,
+    top: toCenterY - trayRect.top - pieceSize / 2,
+    fromX: fromCenterX - toCenterX,
+    fromY: fromCenterY - toCenterY,
+  });
+};
+
+const finishMoveAnimation = (id) => {
+  const index = movingPieces.value.findIndex((piece) => piece.id === id);
+  if (index === -1) return;
+  const [piece] = movingPieces.value.splice(index, 1);
+  piece.egg.is_animating = false;
+};
+
+const animateCaptures = (captures) => {
+  for (const capture of captures) {
+    const position = getPiecePosition(capture.x, capture.y);
+    if (!position) continue;
+    capturedPieces.value.push({
+      id: ++capturedPieceId,
+      color: capture.color,
+      ...position,
+    });
+  }
+};
+
+const finishCaptureAnimation = (id) => {
+  const index = capturedPieces.value.findIndex((piece) => piece.id === id);
+  if (index !== -1) {
+    capturedPieces.value.splice(index, 1);
+  }
+};
+
 // recalculate available moves when the settings change
 watch(
   settings,
@@ -455,8 +564,21 @@ const handleCellClick = (rowIndex, colIndex) => {
     board.selected_egg.available_moves[rowIndex][colIndex]
   ) {
     // MAKING A MOVE
+    const eggToMove = board.selected_egg;
+    const fromX = eggToMove.x_pos;
+    const fromY = eggToMove.y_pos;
+    const captures = Array.isArray(
+      eggToMove.available_moves[rowIndex][colIndex]
+    )
+      ? eggToMove.available_moves[rowIndex][colIndex].map((capture) => ({
+          ...capture,
+          color: board.getEggAt(capture.x, capture.y)?.color,
+        }))
+      : [];
 
-    board.moveEgg(board.selected_egg, rowIndex, colIndex);
+    board.moveEgg(eggToMove, rowIndex, colIndex);
+    animateMove(eggToMove, fromX, fromY, rowIndex, colIndex);
+    animateCaptures(captures);
 
     // check for winner
     let possible_winner = board.checkForWinner();
@@ -480,18 +602,30 @@ const handleCellClick = (rowIndex, colIndex) => {
       winner.value = currentPlayer.value === "white" ? "black" : "white";
       return;
     }
-  } else if (selected_egg) {
-    // SELECTING AN EGG
-    if (selected_egg.color !== currentPlayer.value) {
-      shakeContainer();
-      return;
-    }
+  } else if (board.selected_egg) {
+    const clicked_selected_egg = selected_egg === board.selected_egg;
+    board.deselectEgg();
 
+    if (
+      !clicked_selected_egg &&
+      selected_egg &&
+      selected_egg.color !== currentPlayer.value
+    ) {
+      shakeContainer();
+    }
+  } else if (selected_egg && selected_egg.color === currentPlayer.value) {
     board.selectEgg(selected_egg);
+  } else if (selected_egg) {
+    shakeContainer();
   }
 };
 
 const restartGame = () => {
+  for (const movingPiece of movingPieces.value) {
+    movingPiece.egg.is_animating = false;
+  }
+  movingPieces.value = [];
+  capturedPieces.value = [];
   board.reset();
   currentPlayer.value = "white";
   whiteScore.value = 0;
@@ -558,6 +692,10 @@ button:hover {
   height: 90vh;
 }
 
+.tray-container {
+  position: relative;
+}
+
 .tray {
   margin: 5px 30px;
 }
@@ -609,7 +747,10 @@ button:hover {
 }
 
 .selected-piece {
-  opacity: 0.8;
+  filter: brightness(1.3);
+  box-shadow:
+    0 0 10px 0px rgba(0, 0, 0, 0.75),
+    0 0 18px 6px rgba(255, 240, 180, 0.9);
 }
 
 .available-move {
@@ -618,6 +759,42 @@ button:hover {
   height: 20px;
   border-radius: 50%;
   background: #71e382;
+}
+
+.moving-piece {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  box-shadow: 0 0 10px 0px rgba(0, 0, 0, 0.75);
+  animation: pieceMove 0.25s ease-out forwards;
+}
+
+@keyframes pieceMove {
+  from {
+    transform: translate(var(--move-from-x), var(--move-from-y));
+  }
+  to {
+    transform: translate(0, 0);
+  }
+}
+
+.captured-piece {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  box-shadow: 0 0 10px 0px rgba(0, 0, 0, 0.75);
+  animation: capturedPieceFade 0.35s ease-out forwards;
+}
+
+@keyframes capturedPieceFade {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.75);
+  }
 }
 
 .current-player-container {
