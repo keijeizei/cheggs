@@ -28,7 +28,7 @@ const computedValue = computed({
 
 <style scoped>
 p {
-  color: white;
+  color: #dbe8f8;
   margin: 0;
 }
 
@@ -37,8 +37,8 @@ p {
   justify-content: space-between;
   align-items: center;
   gap: 5px;
-  margin: 10px;
-  width: 95%;
+  width: 100%;
+  margin: 0;
 }
 
 .switch {
@@ -63,7 +63,7 @@ p {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: #ccc;
+  background-color: #223852;
   -webkit-transition: 0.4s;
   transition: 0.4s;
 }
@@ -75,17 +75,17 @@ p {
   width: 26px;
   left: 4px;
   bottom: 4px;
-  background-color: white;
+  background-color: #dbe8f8;
   -webkit-transition: 0.4s;
   transition: 0.4s;
 }
 
 input:checked + .slider {
-  background-color: #71e382;
+  background-color: #4a7fbe;
 }
 
 input:focus + .slider {
-  box-shadow: 0 0 1px #71e382;
+  box-shadow: 0 0 1px #6ba0dd;
 }
 
 input:checked + .slider:before {
