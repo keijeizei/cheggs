@@ -1,5 +1,5 @@
 <template>
-  <div class="modal-overlay" v-if="isOpen">
+  <div class="modal-overlay" v-if="isOpen" @click.self="closeModal">
     <div class="modal">
       <slot></slot>
       <button class="close-button" @click="closeModal">Close</button>
@@ -8,10 +8,21 @@
 </template>
 
 <script setup>
+import { onBeforeUnmount, onMounted } from "vue";
+
 const props = defineProps({
   isOpen: Boolean,
   closeModal: Function,
 });
+
+const handleKeydown = (event) => {
+  if (event.key === "Escape" && props.isOpen) {
+    props.closeModal?.();
+  }
+};
+
+onMounted(() => window.addEventListener("keydown", handleKeydown));
+onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
 </script>
 
 <style scoped>
@@ -32,7 +43,11 @@ const props = defineProps({
 .modal {
   display: flex;
   flex-direction: column;
-  padding: 30px 20px;
+  gap: 12px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 24px 20px;
   background-color: rgba(13, 26, 44, 0.94);
   backdrop-filter: blur(8px);
   border: 1px solid #2a4568;
@@ -41,7 +56,8 @@ const props = defineProps({
 }
 
 .close-button {
-  margin-top: 20px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 10px 20px;
   border: 1px solid #335780;
   border-radius: 5px;

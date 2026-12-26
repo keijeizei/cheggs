@@ -37,8 +37,8 @@ p {
   justify-content: space-between;
   align-items: center;
   gap: 5px;
-  margin: 10px;
-  width: 95%;
+  width: 100%;
+  margin: 0;
 }
 
 .switch {

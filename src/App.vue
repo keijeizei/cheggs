@@ -1,4 +1,17 @@
 <template>
+  <!-- New game modal -->
+  <Modal :is-open="is_new_game_modal_open" :close-modal="closeNewGameModal">
+    <h2 class="modal-title">New game</h2>
+    <Switch label="Force capture" v-model="newGameSettings.force_capture"></Switch>
+    <Switch
+      label="Allow backwards on first capture"
+      v-model="newGameSettings.allow_backwards"
+    ></Switch>
+    <button class="start-game-button" @click="startNewGame">
+      Start new game
+    </button>
+  </Modal>
+
   <!-- Settings modal -->
   <Modal :is-open="is_modal_open" :close-modal="toggleModal">
     <Switch label="Force capture" v-model="settings.force_capture"></Switch>
@@ -124,8 +137,8 @@
       <p class="player-name">{{ playerNames.white }}</p>
     </div>
     <button @click="toggleModal">Settings</button>
-    <button :class="{ 'green-bg': winner }" @click="restartGame">
-      Restart
+    <button :class="{ 'green-bg': winner }" @click="openNewGameModal">
+      New game
     </button>
   </div>
 </template>
@@ -525,6 +538,29 @@ let settings = ref({
 });
 
 let is_modal_open = ref(false);
+let is_new_game_modal_open = ref(false);
+
+const newGameSettings = reactive({
+  force_capture: false,
+  allow_backwards: false,
+});
+
+const openNewGameModal = () => {
+  newGameSettings.force_capture = settings.value.force_capture;
+  newGameSettings.allow_backwards = settings.value.allow_backwards;
+  is_new_game_modal_open.value = true;
+};
+
+const closeNewGameModal = () => {
+  is_new_game_modal_open.value = false;
+};
+
+const startNewGame = () => {
+  settings.value.force_capture = newGameSettings.force_capture;
+  settings.value.allow_backwards = newGameSettings.allow_backwards;
+  closeNewGameModal();
+  restartGame();
+};
 
 const trayRef = ref(null);
 const movingPieces = ref([]);
@@ -740,7 +776,7 @@ const restartGame = () => {
   currentPlayer.value = "white";
   winner.value = null;
   board.calculateAllPossibleMoves();
-  console.log("Game restarted");
+  console.log("New game started");
 };
 
 const checkIfCoordInBoard = (coords) => {
@@ -964,11 +1000,25 @@ button:hover {
 }
 
 .about-text {
-  margin-top: 20px;
+  margin: 0;
   font-size: 14px;
   text-align: center;
   color: #c8dcf2;
   font-family: sans-serif;
+}
+
+.modal-title {
+  margin: 0;
+  color: #dbe8f8;
+  font-family: sans-serif;
+  font-size: 20px;
+  text-align: center;
+}
+
+.start-game-button {
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
 }
 
 .about-text a {
