@@ -2,6 +2,32 @@
   <!-- New game modal -->
   <Modal :is-open="is_new_game_modal_open" :close-modal="closeNewGameModal">
     <h2 class="modal-title">New game</h2>
+    <div class="mode-field">
+      <p class="mode-label">Game mode</p>
+      <div class="mode-selector">
+        <button
+          type="button"
+          :class="{ active: newGameSettings.game_mode === 'classic' }"
+          @click="newGameSettings.game_mode = 'classic'"
+        >
+          Classic
+        </button>
+        <button
+          type="button"
+          :class="{ active: newGameSettings.game_mode === 'king' }"
+          @click="newGameSettings.game_mode = 'king'"
+        >
+          King
+        </button>
+      </div>
+      <p class="mode-hint">
+        {{
+          newGameSettings.game_mode === "king"
+            ? "Reach the back rank to crown a king. Last side with legal moves wins."
+            : "Reach the back rank to win."
+        }}
+      </p>
+    </div>
     <Switch label="Force capture" v-model="newGameSettings.force_capture"></Switch>
     <Switch
       label="Allow backwards on first capture"
@@ -14,6 +40,26 @@
 
   <!-- Settings modal -->
   <Modal :is-open="is_modal_open" :close-modal="toggleModal">
+    <div class="mode-field">
+      <p class="mode-label">Game mode</p>
+      <div class="mode-selector">
+        <button
+          type="button"
+          :class="{ active: settings.game_mode === 'classic' }"
+          @click="setSettingsGameMode('classic')"
+        >
+          Classic
+        </button>
+        <button
+          type="button"
+          :class="{ active: settings.game_mode === 'king' }"
+          @click="setSettingsGameMode('king')"
+        >
+          King
+        </button>
+      </div>
+      <p class="mode-hint">Changing the mode starts a new game.</p>
+    </div>
     <Switch label="Force capture" v-model="settings.force_capture"></Switch>
     <Switch
       label="Allow backwards on first capture"
@@ -63,6 +109,7 @@
               :class="{
                 piece: true,
                 white: true,
+                king: egg.is_king,
                 'selected-piece': egg.is_selected,
               }"
               draggable="true"
@@ -74,6 +121,7 @@
               :class="{
                 piece: true,
                 black: true,
+                king: egg.is_king,
                 'selected-piece': egg.is_selected,
               }"
               draggable="true"
@@ -99,7 +147,7 @@
         v-for="movingPiece in movingPieces"
         :key="movingPiece.id"
         class="piece moving-piece"
-        :class="movingPiece.color"
+        :class="[movingPiece.color, { king: movingPiece.isKing }]"
         :style="{
           left: `${movingPiece.left}px`,
           top: `${movingPiece.top}px`,
@@ -161,7 +209,8 @@ class Egg {
     this.is_selected = false;
     this.is_captured = is_captured;
     this.is_animating = false;
-    // moves are stored as 1, captures are stored as an array of coordinates
+    this.is_king = false;
+    // moves are stored as 1, captures are stored as an array of explicit steps
     this.available_moves = Array(MAX_ROWS)
       .fill()
       .map(() => Array(MAX_COLS).fill(null));
@@ -208,6 +257,16 @@ class Egg {
     );
 
     // get available moves
+    if (this.is_king) {
+      this.getKingNormalMoves();
+    } else {
+      this.getCheckerNormalMoves();
+    }
+
+    return this.getMoveAndCaptureCount();
+  }
+
+  getCheckerNormalMoves() {
     let direction = this.color === "white" ? -1 : 1;
     let moves = [
       { x: this.x_pos + direction, y: this.y_pos - 1 },
@@ -226,23 +285,49 @@ class Egg {
     for (let move of moves) {
       this.available_moves[move.x][move.y] = 1;
     }
-
-    return this.getMoveAndCaptureCount();
   }
 
-  /**
-   * Get all available captures for the egg. Can be called recursively
-   * @param {number} x - x position of the egg
-   * @param {number} y - y position of the egg
-   * @param {Array} previous_captures - Array of previous captures in the current sequence
-   * @param {boolean} allow_backwards - Whether to allow backwards captures
-   * @returns {Array} - Array of available captures
-   */
-  getAvailableCaptures(x, y, previous_captures = [], allow_backwards = false) {
-    if (this.is_captured) {
-      return [];
-    }
+  getKingNormalMoves() {
+    const directions = [
+      { x: -1, y: -1 },
+      { x: -1, y: 0 },
+      { x: -1, y: 1 },
+      { x: 0, y: -1 },
+      { x: 0, y: 1 },
+      { x: 1, y: -1 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+    ];
 
+    for (const direction of directions) {
+      let x = this.x_pos + direction.x;
+      let y = this.y_pos + direction.y;
+      while (checkIfCoordInBoard({ x, y })) {
+        if (board.grid[x][y]) break;
+        if (!Array.isArray(this.available_moves[x][y])) {
+          this.available_moves[x][y] = 1;
+        }
+        x += direction.x;
+        y += direction.y;
+      }
+    }
+  }
+
+  isVirtuallyEmpty(x, y, previouslyCaptured = []) {
+    if (!checkIfCoordInBoard({ x, y })) return false;
+    if (x === this.x_pos && y === this.y_pos) return true;
+    if (previouslyCaptured.some((c) => c.x === x && c.y === y)) return true;
+    return board.grid[x][y] === null;
+  }
+
+  getCaptureOptions(x, y, previouslyCaptured, allowBackwards) {
+    if (this.is_king) {
+      return this.getKingCaptureOptions(x, y, previouslyCaptured);
+    }
+    return this.getCheckerCaptureOptions(x, y, allowBackwards);
+  }
+
+  getCheckerCaptureOptions(x, y, allow_backwards = false) {
     let direction = this.color === "white" ? -1 : 1;
     let capture_candidates = [
       {
@@ -282,41 +367,114 @@ class Egg {
         checkIfCoordInBoard(capture) && this.isCapturePossible(capture)
     );
 
-    for (let capture of capture_candidates) {
+    return capture_candidates.map((capture) => {
+      const capturedEgg = board.getEggAt(capture.captured_x, capture.captured_y);
+      return {
+        fromX: x,
+        fromY: y,
+        toX: capture.x,
+        toY: capture.y,
+        captured: {
+          x: capture.captured_x,
+          y: capture.captured_y,
+          color: capturedEgg?.color,
+        },
+      };
+    });
+  }
+
+  getKingCaptureOptions(x, y, previouslyCaptured = []) {
+    const options = [];
+    const opponentColor = getOtherColor(this.color);
+    const directions = [
+      { x: -1, y: -1 },
+      { x: -1, y: 1 },
+      { x: 1, y: -1 },
+      { x: 1, y: 1 },
+    ];
+
+    for (const direction of directions) {
+      let scanX = x + direction.x;
+      let scanY = y + direction.y;
+
+      while (checkIfCoordInBoard({ x: scanX, y: scanY })) {
+        if (this.isVirtuallyEmpty(scanX, scanY, previouslyCaptured)) {
+          scanX += direction.x;
+          scanY += direction.y;
+          continue;
+        }
+
+        const piece = board.grid[scanX][scanY];
+        if (!piece || piece.color !== opponentColor) break;
+
+        const landingX = scanX + direction.x;
+        const landingY = scanY + direction.y;
+        if (
+          checkIfCoordInBoard({ x: landingX, y: landingY }) &&
+          this.isVirtuallyEmpty(landingX, landingY, previouslyCaptured)
+        ) {
+          options.push({
+            fromX: x,
+            fromY: y,
+            toX: landingX,
+            toY: landingY,
+            captured: { x: scanX, y: scanY, color: piece.color },
+          });
+        }
+        break;
+      }
+    }
+
+    return options;
+  }
+
+  /**
+   * Get all available captures for the egg. Can be called recursively
+   * @param {number} x - x position of the egg
+   * @param {number} y - y position of the egg
+   * @param {Array} previous_steps - Array of previous capture steps in the current sequence
+   * @param {boolean} allow_backwards - Whether to allow backwards captures
+   * @returns {Array} - Array of available capture options
+   */
+  getAvailableCaptures(x, y, previous_steps = [], allow_backwards = false) {
+    if (this.is_captured) {
+      return [];
+    }
+
+    const previouslyCaptured = previous_steps.map((step) => step.captured);
+    const capture_options = this.getCaptureOptions(
+      x,
+      y,
+      previouslyCaptured,
+      allow_backwards
+    );
+
+    for (const capture of capture_options) {
       // skip if the capture has already been made in the current sequence
       if (
-        previous_captures.some(
-          (c) => c.x === capture.captured_x && c.y === capture.captured_y
+        previouslyCaptured.some(
+          (c) => c.x === capture.captured.x && c.y === capture.captured.y
         )
       ) {
         continue;
       }
 
+      const next_steps = [...previous_steps, capture];
+
       // update the move for the cell only if the capture is better
       // this turns true if the cell is not a capture or if the new capture is longer
       if (
-        !Array.isArray(this.available_moves[capture.x][capture.y]) ||
-        this.available_moves[capture.x][capture.y].length <=
-          previous_captures.length
+        !Array.isArray(this.available_moves[capture.toX][capture.toY]) ||
+        this.available_moves[capture.toX][capture.toY].length <=
+          previous_steps.length
       ) {
-        this.available_moves[capture.x][capture.y] = [
-          ...previous_captures,
-          { x: capture.captured_x, y: capture.captured_y },
-        ];
+        this.available_moves[capture.toX][capture.toY] = next_steps;
       }
 
-      this.getAvailableCaptures(
-        capture.x,
-        capture.y,
-        [
-          ...previous_captures,
-          { x: capture.captured_x, y: capture.captured_y },
-        ],
-        true
-      );
+      this.getAvailableCaptures(capture.toX, capture.toY, next_steps, true);
     }
 
-    return capture_candidates;
+    return capture_options;
   }
 
   /**
@@ -387,8 +545,7 @@ class Board {
   }
 
   /**
-   * Build the step-by-step path of a move. For captures, each captured cell is
-   * the midpoint between the current cell and the landing cell.
+   * Build the step-by-step path of a move.
    * @returns {Array} - Array of steps with from/to coords and captured egg info
    */
   getMoveSteps(egg, newX, newY) {
@@ -406,32 +563,10 @@ class Board {
       ];
     }
 
-    const steps = [];
-    let fromX = egg.x_pos;
-    let fromY = egg.y_pos;
-
-    for (const capture of move) {
-      const toX = capture.x * 2 - fromX;
-      const toY = capture.y * 2 - fromY;
-      const capturedEgg = this.getEggAt(capture.x, capture.y);
-
-      steps.push({
-        fromX,
-        fromY,
-        toX,
-        toY,
-        captured: {
-          x: capture.x,
-          y: capture.y,
-          color: capturedEgg?.color,
-        },
-      });
-
-      fromX = toX;
-      fromY = toY;
-    }
-
-    return steps;
+    return move.map((step) => ({
+      ...step,
+      captured: step.captured ? { ...step.captured } : null,
+    }));
   }
 
   moveEgg(egg, newX, newY) {
@@ -464,6 +599,18 @@ class Board {
     return steps;
   }
 
+  promoteIfNeeded(egg) {
+    if (settings.value.game_mode !== "king") return false;
+    if (egg.is_king) return false;
+
+    const backRank = egg.color === "white" ? 0 : MAX_ROWS - 1;
+    if (egg.x_pos === backRank) {
+      egg.is_king = true;
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Calculate all possible moves for the current player
    * @returns {Object} - Object containing the total number of available moves and captures
@@ -494,8 +641,16 @@ class Board {
   }
 
   checkForWinner() {
-    let whiteEggs = this.eggs.filter((egg) => egg.color === "white");
-    let blackEggs = this.eggs.filter((egg) => egg.color === "black");
+    if (settings.value.game_mode === "king") {
+      return null;
+    }
+
+    let whiteEggs = this.eggs.filter(
+      (egg) => egg.color === "white" && !egg.is_captured
+    );
+    let blackEggs = this.eggs.filter(
+      (egg) => egg.color === "black" && !egg.is_captured
+    );
 
     if (settings.value.win_by_capturing_all) {
       if (whiteEggs.length === 0) {
@@ -531,6 +686,7 @@ const playerNames = reactive({
 let isContainerShaking = ref(false);
 
 let settings = ref({
+  game_mode: "classic",
   force_capture: false,
   win_by_capturing_all: false,
   win_by_promotion: true,
@@ -541,11 +697,13 @@ let is_modal_open = ref(false);
 let is_new_game_modal_open = ref(false);
 
 const newGameSettings = reactive({
+  game_mode: "classic",
   force_capture: false,
   allow_backwards: false,
 });
 
 const openNewGameModal = () => {
+  newGameSettings.game_mode = settings.value.game_mode;
   newGameSettings.force_capture = settings.value.force_capture;
   newGameSettings.allow_backwards = settings.value.allow_backwards;
   is_new_game_modal_open.value = true;
@@ -556,9 +714,16 @@ const closeNewGameModal = () => {
 };
 
 const startNewGame = () => {
+  settings.value.game_mode = newGameSettings.game_mode;
   settings.value.force_capture = newGameSettings.force_capture;
   settings.value.allow_backwards = newGameSettings.allow_backwards;
   closeNewGameModal();
+  restartGame();
+};
+
+const setSettingsGameMode = (mode) => {
+  if (settings.value.game_mode === mode) return;
+  settings.value.game_mode = mode;
   restartGame();
 };
 
@@ -629,6 +794,7 @@ const animateStep = (egg, step) => {
     id,
     egg,
     color: egg.color,
+    isKing: egg.is_king,
     left: toCenterX - trayRect.left - pieceSize / 2,
     top: toCenterY - trayRect.top - pieceSize / 2,
     fromX: fromCenterX - toCenterX,
@@ -733,6 +899,7 @@ const handleCellClick = (rowIndex, colIndex) => {
     // MAKING A MOVE
     const eggToMove = board.selected_egg;
     const steps = board.moveEgg(eggToMove, rowIndex, colIndex);
+    board.promoteIfNeeded(eggToMove);
     animateMoveSteps(eggToMove, steps);
 
     // check for winner
@@ -868,9 +1035,20 @@ button:hover {
 }
 
 .piece {
+  position: relative;
   width: 40px;
   height: 40px;
   border-radius: 50%;
+}
+
+.piece.king::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  box-sizing: border-box;
+  border: 2px solid #f5c542;
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(245, 197, 66, 0.8);
 }
 
 .tray .piece {
@@ -1019,6 +1197,43 @@ button:hover {
   width: 100%;
   margin: 0;
   box-sizing: border-box;
+}
+
+.mode-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: sans-serif;
+}
+
+.mode-label {
+  margin: 0;
+  color: #dbe8f8;
+}
+
+.mode-selector {
+  display: flex;
+  gap: 6px;
+}
+
+.mode-selector button {
+  flex: 1;
+  width: auto;
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.mode-selector button.active {
+  background-color: #4a7fbe;
+  border-color: #8fbceb;
+  color: #f1f7ff;
+}
+
+.mode-hint {
+  margin: 0;
+  color: #9db6d2;
+  font-size: 13px;
+  line-height: 1.35;
 }
 
 .about-text a {
