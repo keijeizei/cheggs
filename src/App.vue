@@ -7,10 +7,10 @@
       <div class="mode-selector">
         <button
           type="button"
-          :class="{ active: newGameSettings.game_mode === 'classic' }"
-          @click="newGameSettings.game_mode = 'classic'"
+          :class="{ active: newGameSettings.game_mode === 'simple' }"
+          @click="newGameSettings.game_mode = 'simple'"
         >
-          Classic
+          Simple
         </button>
         <button
           type="button"
@@ -23,8 +23,8 @@
       <p class="mode-hint">
         {{
           newGameSettings.game_mode === "king"
-            ? "Reach the back rank to crown a king. Last side with legal moves wins."
-            : "Reach the back rank to win."
+            ? "Eggs can be promoted. Capture all pieces to win."
+            : "Reach the opponent's back rank to win."
         }}
       </p>
     </div>
@@ -36,35 +36,6 @@
     <button class="start-game-button" @click="startNewGame">
       Start new game
     </button>
-  </Modal>
-
-  <!-- Settings modal -->
-  <Modal :is-open="is_modal_open" :close-modal="toggleModal">
-    <div class="mode-field">
-      <p class="mode-label">Game mode</p>
-      <div class="mode-selector">
-        <button
-          type="button"
-          :class="{ active: settings.game_mode === 'classic' }"
-          @click="setSettingsGameMode('classic')"
-        >
-          Classic
-        </button>
-        <button
-          type="button"
-          :class="{ active: settings.game_mode === 'king' }"
-          @click="setSettingsGameMode('king')"
-        >
-          King
-        </button>
-      </div>
-      <p class="mode-hint">Changing the mode starts a new game.</p>
-    </div>
-    <Switch label="Force capture" v-model="settings.force_capture"></Switch>
-    <Switch
-      label="Allow backwards on first capture"
-      v-model="settings.allow_backwards"
-    ></Switch>
     <div class="about-text">
       Made with 🥚 by Zoren.
       <a
@@ -83,11 +54,17 @@
         active: !winner && currentPlayer === 'black',
         winner: winner === 'black',
         loser: winner === 'white',
+        draw: winner === 'draw',
         shake: isContainerShaking && !winner && currentPlayer === 'black',
       }"
     >
       <div class="piece black"></div>
-      <p class="player-name">{{ playerNames.black }}</p>
+      <div class="player-info">
+        <p class="player-name">{{ playerNames.black }}</p>
+        <p v-if="getResultLabel('black')" class="player-result">
+          {{ getResultLabel("black") }}
+        </p>
+      </div>
     </div>
 
     <div class="tray-container" ref="trayRef">
@@ -178,13 +155,18 @@
         active: !winner && currentPlayer === 'white',
         winner: winner === 'white',
         loser: winner === 'black',
+        draw: winner === 'draw',
         shake: isContainerShaking && !winner && currentPlayer === 'white',
       }"
     >
       <div class="piece white"></div>
-      <p class="player-name">{{ playerNames.white }}</p>
+      <div class="player-info">
+        <p class="player-name">{{ playerNames.white }}</p>
+        <p v-if="getResultLabel('white')" class="player-result">
+          {{ getResultLabel("white") }}
+        </p>
+      </div>
     </div>
-    <button @click="toggleModal">Settings</button>
     <button :class="{ 'green-bg': winner }" @click="openNewGameModal">
       New game
     </button>
@@ -505,6 +487,7 @@ class Board {
   reset() {
     this.selected_egg = null;
     this.eggs = [];
+    this.move_history = [];
     this.grid = Array(MAX_ROWS)
       .fill()
       .map(() => Array(MAX_COLS).fill(null));
@@ -599,6 +582,52 @@ class Board {
     return steps;
   }
 
+  /**
+   * Compact key for the current board position plus side to move.
+   * Each row is 5 chars, rows separated by "/". Pieces: "." empty,
+   * "w"/"b" normal eggs, "W"/"B" kings. Suffix is side to move.
+   */
+  getPositionKey(player = currentPlayer.value) {
+    const rows = this.grid.map((row) =>
+      row
+        .map((egg) => {
+          if (!egg) return ".";
+          const color = egg.color === "white" ? "w" : "b";
+          return egg.is_king ? color.toUpperCase() : color;
+        })
+        .join("")
+    );
+    return `${rows.join("/")} ${player === "white" ? "w" : "b"}`;
+  }
+
+  recordMove(steps, nextPlayer) {
+    const move = steps
+      .map(
+        (step) =>
+          `${convertCoordToNotation(step.fromX, step.fromY)}-${convertCoordToNotation(step.toX, step.toY)}${
+            step.captured ? "x" : ""
+          }`
+      )
+      .join(" ");
+    const entry = {
+      move,
+      position: this.getPositionKey(nextPlayer),
+    };
+    this.move_history.push(entry);
+    const repetitions = this.countPositionOccurrences(entry.position);
+    console.log(
+      `Move: ${entry.move}\nBoard: ${entry.position}\nRepeated: ${
+        repetitions > 1 ? `yes (${repetitions}x)` : "no"
+      }`
+    );
+    return entry;
+  }
+
+  countPositionOccurrences(position) {
+    return this.move_history.filter((entry) => entry.position === position)
+      .length;
+  }
+
   promoteIfNeeded(egg) {
     if (settings.value.game_mode !== "king") return false;
     if (egg.is_king) return false;
@@ -686,18 +715,17 @@ const playerNames = reactive({
 let isContainerShaking = ref(false);
 
 let settings = ref({
-  game_mode: "classic",
+  game_mode: "simple",
   force_capture: false,
   win_by_capturing_all: false,
   win_by_promotion: true,
   allow_backwards: false,
 });
 
-let is_modal_open = ref(false);
 let is_new_game_modal_open = ref(false);
 
 const newGameSettings = reactive({
-  game_mode: "classic",
+  game_mode: "simple",
   force_capture: false,
   allow_backwards: false,
 });
@@ -718,12 +746,6 @@ const startNewGame = () => {
   settings.value.force_capture = newGameSettings.force_capture;
   settings.value.allow_backwards = newGameSettings.allow_backwards;
   closeNewGameModal();
-  restartGame();
-};
-
-const setSettingsGameMode = (mode) => {
-  if (settings.value.game_mode === mode) return;
-  settings.value.game_mode = mode;
   restartGame();
 };
 
@@ -900,6 +922,8 @@ const handleCellClick = (rowIndex, colIndex) => {
     const eggToMove = board.selected_egg;
     const steps = board.moveEgg(eggToMove, rowIndex, colIndex);
     board.promoteIfNeeded(eggToMove);
+    const nextPlayer = getOtherColor(currentPlayer.value);
+    const entry = board.recordMove(steps, nextPlayer);
     animateMoveSteps(eggToMove, steps);
 
     // check for winner
@@ -909,7 +933,13 @@ const handleCellClick = (rowIndex, colIndex) => {
       return;
     }
 
-    currentPlayer.value = getOtherColor(currentPlayer.value);
+    if (board.countPositionOccurrences(entry.position) >= 3) {
+      winner.value = "draw";
+      console.log("Draw by repetition");
+      return;
+    }
+
+    currentPlayer.value = nextPlayer;
 
     // calculate all moves of the next player
     let { total_moves, total_captures } = board.calculateAllPossibleMoves();
@@ -954,8 +984,11 @@ const checkIfCoordInBoard = (coords) => {
 
 const getOtherColor = (color) => (color === "white" ? "black" : "white");
 
-const toggleModal = () => {
-  is_modal_open.value = !is_modal_open.value;
+const getResultLabel = (color) => {
+  if (winner.value === "draw") return "Draw by repetition";
+  if (winner.value === color) return "Winner";
+  if (winner.value) return "Defeated";
+  return "";
 };
 
 const shakeContainer = () => {
@@ -1144,11 +1177,23 @@ button:hover {
     border-color 0.2s ease;
 }
 
+.player-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .player-name {
   margin: 0;
   color: #dbe8f8;
   font-size: 16px;
   font-weight: 600;
+}
+
+.player-result {
+  margin: 0;
+  color: #9db6d2;
+  font-size: 12px;
 }
 
 .player-container.active {
@@ -1164,16 +1209,21 @@ button:hover {
   border-color: #9fc4ee;
 }
 
-.player-container.winner .player-name {
+.player-container.winner .player-name,
+.player-container.winner .player-result {
   color: #071a2f;
 }
 
-.player-container.loser {
+.player-container.loser,
+.player-container.draw {
   background-color: #132235;
   border-color: #22374f;
 }
 
-.player-container.loser .player-name {
+.player-container.loser .player-name,
+.player-container.loser .player-result,
+.player-container.draw .player-name,
+.player-container.draw .player-result {
   color: #7891ad;
 }
 
