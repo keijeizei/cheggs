@@ -3,6 +3,76 @@
   <Modal :is-open="is_new_game_modal_open" :close-modal="closeNewGameModal">
     <h2 class="modal-title">New game</h2>
     <div class="mode-field">
+      <p class="mode-label">Opponent</p>
+      <div class="mode-selector">
+        <button
+          type="button"
+          :class="{ active: newGameSettings.opponent === 'human' }"
+          @click="newGameSettings.opponent = 'human'"
+        >
+          2 Players
+        </button>
+        <button
+          type="button"
+          :class="{ active: newGameSettings.opponent === 'ai' }"
+          @click="newGameSettings.opponent = 'ai'"
+        >
+          Vs AI
+        </button>
+      </div>
+    </div>
+    <div v-if="newGameSettings.opponent === 'ai'" class="mode-field">
+      <p class="mode-label">Play as</p>
+      <div class="color-selector">
+        <button
+          type="button"
+          class="color-option"
+          aria-label="Play as white"
+          title="White"
+          :class="{ active: newGameSettings.human_color === 'white' }"
+          @click="newGameSettings.human_color = 'white'"
+        >
+          <span class="piece white color-swatch"></span>
+        </button>
+        <button
+          type="button"
+          class="color-option"
+          aria-label="Play as black"
+          title="Black"
+          :class="{ active: newGameSettings.human_color === 'black' }"
+          @click="newGameSettings.human_color = 'black'"
+        >
+          <span class="piece black color-swatch"></span>
+        </button>
+      </div>
+    </div>
+    <div v-if="newGameSettings.opponent === 'ai'" class="mode-field">
+      <p class="mode-label">AI difficulty</p>
+      <div class="mode-selector">
+        <button
+          type="button"
+          :class="{ active: newGameSettings.ai_difficulty === 'easy' }"
+          @click="newGameSettings.ai_difficulty = 'easy'"
+        >
+          Easy
+        </button>
+        <button
+          type="button"
+          :class="{ active: newGameSettings.ai_difficulty === 'medium' }"
+          @click="newGameSettings.ai_difficulty = 'medium'"
+        >
+          Medium
+        </button>
+        <button
+          type="button"
+          :class="{ active: newGameSettings.ai_difficulty === 'hard' }"
+          @click="newGameSettings.ai_difficulty = 'hard'"
+        >
+          Hard
+        </button>
+      </div>
+    </div>
+    <div class="mode-field">
       <p class="mode-label">Game mode</p>
       <div class="mode-selector">
         <button
@@ -47,9 +117,24 @@
     </div>
   </Modal>
 
-  <div class="container">
+  <Modal :is-open="is_resign_modal_open" :close-modal="closeResignConfirm">
+    <h2 class="modal-title">Resign game?</h2>
+    <p class="mode-hint">
+      Are you sure you want to resign? Your opponent will win.
+    </p>
+    <div class="confirm-actions">
+      <button type="button" class="confirm-cancel" @click="closeResignConfirm">
+        Cancel
+      </button>
+      <button type="button" class="confirm-resign" @click="confirmResign">
+        Resign
+      </button>
+    </div>
+  </Modal>
+
+  <div class="container" :class="{ flipped: isBoardFlipped }">
     <div
-      class="player-container"
+      class="player-container player-top"
       :class="{
         active: !winner && currentPlayer === 'black',
         winner: winner === 'black',
@@ -64,56 +149,88 @@
         <p v-if="getResultLabel('black')" class="player-result">
           {{ getResultLabel("black") }}
         </p>
+        <p
+          v-else-if="isAiThinking && aiColor === 'black'"
+          class="player-result"
+        >
+          Thinking…
+        </p>
+      </div>
+      <div
+        v-if="settings.opponent !== 'ai' || aiColor !== 'black'"
+        class="player-actions"
+      >
+        <button
+          type="button"
+          class="resign-button"
+          :disabled="!!winner"
+          @click="openResignConfirm('black')"
+        >
+          Resign
+        </button>
+        <button
+          type="button"
+          class="draw-button"
+          :class="{ active: drawOffer === 'black' }"
+          :disabled="!!winner"
+          @click="offerDraw('black')"
+        >
+          Draw
+        </button>
       </div>
     </div>
 
     <div class="tray-container" ref="trayRef">
       <img src="/src/assets/tray.png" alt="tray" class="tray-bg" />
       <div class="tray">
-        <div v-for="(row, rowIndex) in board.grid" :key="rowIndex" class="row">
+        <div v-for="(row, rowIndex) in displayGrid" :key="rowIndex" class="row">
           <div
-            v-for="(egg, colIndex) in row"
-            :key="colIndex"
+            v-for="cell in row"
+            :key="cell.y"
             class="cell"
-            :data-row="rowIndex"
-            :data-col="colIndex"
-            @click="handleCellClick(rowIndex, colIndex)"
+            :data-row="cell.x"
+            :data-col="cell.y"
+            @click="handleCellClick(cell.x, cell.y)"
             @dragover.prevent
-            @drop="handleCellClick(rowIndex, colIndex)"
+            @drop="handleCellClick(cell.x, cell.y)"
           >
             <div
-              v-if="egg && egg.color === 'white' && !egg.is_animating"
+              v-if="
+                cell.egg && cell.egg.color === 'white' && !cell.egg.is_animating
+              "
               :class="{
                 piece: true,
                 white: true,
-                king: egg.is_king,
-                'selected-piece': egg.is_selected,
+                king: cell.egg.is_king,
+                'selected-piece': cell.egg.is_selected,
               }"
               draggable="true"
-              @dragstart="handleCellClick(rowIndex, colIndex)"
-              @dragend="handleCellClick(rowIndex, colIndex)"
+              @dragstart="handleCellClick(cell.x, cell.y)"
+              @dragend="handleCellClick(cell.x, cell.y)"
             ></div>
             <div
-              v-else-if="egg && egg.color === 'black' && !egg.is_animating"
+              v-else-if="
+                cell.egg && cell.egg.color === 'black' && !cell.egg.is_animating
+              "
               :class="{
                 piece: true,
                 black: true,
-                king: egg.is_king,
-                'selected-piece': egg.is_selected,
+                king: cell.egg.is_king,
+                'selected-piece': cell.egg.is_selected,
               }"
               draggable="true"
-              @dragstart="handleCellClick(rowIndex, colIndex)"
-              @dragend="handleCellClick(rowIndex, colIndex)"
+              @dragstart="handleCellClick(cell.x, cell.y)"
+              @dragend="handleCellClick(cell.x, cell.y)"
             ></div>
             <div
               v-if="
                 board.selected_egg &&
-                board.selected_egg.available_moves[rowIndex][colIndex]
+                board.selected_egg.available_moves[cell.x][cell.y]
               "
               class="piece available-move"
               :class="{
                 'capture-move': Array.isArray(
-                  board.selected_egg.available_moves[rowIndex][colIndex]
+                  board.selected_egg.available_moves[cell.x][cell.y]
                 ),
               }"
             ></div>
@@ -150,7 +267,7 @@
     </div>
 
     <div
-      class="player-container"
+      class="player-container player-bottom"
       :class="{
         active: !winner && currentPlayer === 'white',
         winner: winner === 'white',
@@ -165,6 +282,34 @@
         <p v-if="getResultLabel('white')" class="player-result">
           {{ getResultLabel("white") }}
         </p>
+        <p
+          v-else-if="isAiThinking && aiColor === 'white'"
+          class="player-result"
+        >
+          Thinking…
+        </p>
+      </div>
+      <div
+        v-if="settings.opponent !== 'ai' || aiColor !== 'white'"
+        class="player-actions"
+      >
+        <button
+          type="button"
+          class="resign-button"
+          :disabled="!!winner"
+          @click="openResignConfirm('white')"
+        >
+          Resign
+        </button>
+        <button
+          type="button"
+          class="draw-button"
+          :class="{ active: drawOffer === 'white' }"
+          :disabled="!!winner"
+          @click="offerDraw('white')"
+        >
+          Draw
+        </button>
       </div>
     </div>
     <button :class="{ 'green-bg': winner }" @click="openNewGameModal">
@@ -174,22 +319,32 @@
 </template>
 
 <script setup>
-import { reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { convertCoordToNotation } from "./utils";
 import Modal from "./components/Modal.vue";
 import Switch from "./components/Switch.vue";
-
-const MAX_ROWS = 6;
-const MAX_COLS = 5;
-const NUM_EGGS = 10;
+import {
+  MAX_ROWS,
+  MAX_COLS,
+  getOtherColor,
+} from "./game/constants.js";
+import {
+  createInitialPosition,
+  getPositionKey,
+} from "./game/position.js";
+import { generateLegalMoves } from "./game/moves.js";
+import { resolveMoveOutcome } from "./game/rules.js";
+import { chooseAiMove, shouldAiAcceptDraw } from "./ai/bfs.js";
+import { AI_DIFFICULTY_LABELS } from "./ai/difficulties.js";
 
 class Egg {
-  constructor(color, x_pos, y_pos, is_captured = false) {
+  constructor(color, x_pos, y_pos, id = null) {
+    this.id = id;
     this.color = color;
     this.x_pos = x_pos;
     this.y_pos = y_pos;
     this.is_selected = false;
-    this.is_captured = is_captured;
+    this.is_captured = false;
     this.is_animating = false;
     this.is_king = false;
     // moves are stored as 1, captures are stored as an array of explicit steps
@@ -218,266 +373,35 @@ class Egg {
     }
     return { moves_count, captures_count };
   }
-
-  /**
-   * Get all available moves and captures for the egg
-   * @returns {Object} - Object containing the number of available moves and captures
-   */
-  getAvailableMoves() {
-    if (this.is_captured) {
-      return { moves_count: 0, captures_count: 0 };
-    }
-
-    this.resetAvailableMoves();
-
-    // get available captures
-    this.getAvailableCaptures(
-      this.x_pos,
-      this.y_pos,
-      [],
-      settings.value.allow_backwards
-    );
-
-    // get available moves
-    if (this.is_king) {
-      this.getKingNormalMoves();
-    } else {
-      this.getCheckerNormalMoves();
-    }
-
-    return this.getMoveAndCaptureCount();
-  }
-
-  getCheckerNormalMoves() {
-    let direction = this.color === "white" ? -1 : 1;
-    let moves = [
-      { x: this.x_pos + direction, y: this.y_pos - 1 },
-      { x: this.x_pos + direction, y: this.y_pos },
-      { x: this.x_pos + direction, y: this.y_pos + 1 },
-
-      { x: this.x_pos, y: this.y_pos - 1 },
-      { x: this.x_pos, y: this.y_pos + 1 },
-    ];
-
-    // filter out moves that are outside the grid and already occupied
-    moves = moves.filter(
-      (move) => checkIfCoordInBoard(move) && !board.getEggAt(move.x, move.y)
-    );
-
-    for (let move of moves) {
-      this.available_moves[move.x][move.y] = 1;
-    }
-  }
-
-  getKingNormalMoves() {
-    const directions = [
-      { x: -1, y: -1 },
-      { x: -1, y: 0 },
-      { x: -1, y: 1 },
-      { x: 0, y: -1 },
-      { x: 0, y: 1 },
-      { x: 1, y: -1 },
-      { x: 1, y: 0 },
-      { x: 1, y: 1 },
-    ];
-
-    for (const direction of directions) {
-      let x = this.x_pos + direction.x;
-      let y = this.y_pos + direction.y;
-      while (checkIfCoordInBoard({ x, y })) {
-        if (board.grid[x][y]) break;
-        if (!Array.isArray(this.available_moves[x][y])) {
-          this.available_moves[x][y] = 1;
-        }
-        x += direction.x;
-        y += direction.y;
-      }
-    }
-  }
-
-  isVirtuallyEmpty(x, y, previouslyCaptured = []) {
-    if (!checkIfCoordInBoard({ x, y })) return false;
-    if (x === this.x_pos && y === this.y_pos) return true;
-    if (previouslyCaptured.some((c) => c.x === x && c.y === y)) return true;
-    return board.grid[x][y] === null;
-  }
-
-  getCaptureOptions(x, y, previouslyCaptured, allowBackwards) {
-    if (this.is_king) {
-      return this.getKingCaptureOptions(x, y, previouslyCaptured);
-    }
-    return this.getCheckerCaptureOptions(x, y, allowBackwards);
-  }
-
-  getCheckerCaptureOptions(x, y, allow_backwards = false) {
-    let direction = this.color === "white" ? -1 : 1;
-    let capture_candidates = [
-      {
-        x: x + direction * 2,
-        y: y - 2,
-        captured_x: x + direction,
-        captured_y: y - 1,
-      },
-      {
-        x: x + direction * 2,
-        y: y + 2,
-        captured_x: x + direction,
-        captured_y: y + 1,
-      },
-    ];
-
-    if (allow_backwards) {
-      capture_candidates.push(
-        {
-          x: x - direction * 2,
-          y: y - 2,
-          captured_x: x - direction,
-          captured_y: y - 1,
-        },
-        {
-          x: x - direction * 2,
-          y: y + 2,
-          captured_x: x - direction,
-          captured_y: y + 1,
-        }
-      );
-    }
-
-    // filter out captures that are outside the grid
-    capture_candidates = capture_candidates.filter(
-      (capture) =>
-        checkIfCoordInBoard(capture) && this.isCapturePossible(capture)
-    );
-
-    return capture_candidates.map((capture) => {
-      const capturedEgg = board.getEggAt(capture.captured_x, capture.captured_y);
-      return {
-        fromX: x,
-        fromY: y,
-        toX: capture.x,
-        toY: capture.y,
-        captured: {
-          x: capture.captured_x,
-          y: capture.captured_y,
-          color: capturedEgg?.color,
-        },
-      };
-    });
-  }
-
-  getKingCaptureOptions(x, y, previouslyCaptured = []) {
-    const options = [];
-    const opponentColor = getOtherColor(this.color);
-    const directions = [
-      { x: -1, y: -1 },
-      { x: -1, y: 1 },
-      { x: 1, y: -1 },
-      { x: 1, y: 1 },
-    ];
-
-    for (const direction of directions) {
-      let scanX = x + direction.x;
-      let scanY = y + direction.y;
-
-      while (checkIfCoordInBoard({ x: scanX, y: scanY })) {
-        if (this.isVirtuallyEmpty(scanX, scanY, previouslyCaptured)) {
-          scanX += direction.x;
-          scanY += direction.y;
-          continue;
-        }
-
-        const piece = board.grid[scanX][scanY];
-        if (!piece || piece.color !== opponentColor) break;
-
-        const landingX = scanX + direction.x;
-        const landingY = scanY + direction.y;
-        if (
-          checkIfCoordInBoard({ x: landingX, y: landingY }) &&
-          this.isVirtuallyEmpty(landingX, landingY, previouslyCaptured)
-        ) {
-          options.push({
-            fromX: x,
-            fromY: y,
-            toX: landingX,
-            toY: landingY,
-            captured: { x: scanX, y: scanY, color: piece.color },
-          });
-        }
-        break;
-      }
-    }
-
-    return options;
-  }
-
-  /**
-   * Get all available captures for the egg. Can be called recursively
-   * @param {number} x - x position of the egg
-   * @param {number} y - y position of the egg
-   * @param {Array} previous_steps - Array of previous capture steps in the current sequence
-   * @param {boolean} allow_backwards - Whether to allow backwards captures
-   * @returns {Array} - Array of available capture options
-   */
-  getAvailableCaptures(x, y, previous_steps = [], allow_backwards = false) {
-    if (this.is_captured) {
-      return [];
-    }
-
-    const previouslyCaptured = previous_steps.map((step) => step.captured);
-    const capture_options = this.getCaptureOptions(
-      x,
-      y,
-      previouslyCaptured,
-      allow_backwards
-    );
-
-    for (const capture of capture_options) {
-      // skip if the capture has already been made in the current sequence
-      if (
-        previouslyCaptured.some(
-          (c) => c.x === capture.captured.x && c.y === capture.captured.y
-        )
-      ) {
-        continue;
-      }
-
-      const next_steps = [...previous_steps, capture];
-
-      // update the move for the cell only if the capture is better
-      // this turns true if the cell is not a capture or if the new capture is longer
-      if (
-        !Array.isArray(this.available_moves[capture.toX][capture.toY]) ||
-        this.available_moves[capture.toX][capture.toY].length <=
-          previous_steps.length
-      ) {
-        this.available_moves[capture.toX][capture.toY] = next_steps;
-      }
-
-      this.getAvailableCaptures(capture.toX, capture.toY, next_steps, true);
-    }
-
-    return capture_options;
-  }
-
-  /**
-   * Check if a capture is possible. Requires:
-   * - A captured egg of the opponent's color on [capture.captured_x, capture.captured_y]
-   * - An empty cell on [capture.x, capture.y], or the egg's position itself (for 4-capture moves)
-   * @param {Object} capture - Object containing the x, y, captured_x, and captured_y of the capture
-   * @returns {boolean} - Whether the capture is possible
-   */
-  isCapturePossible(capture) {
-    const capturedEgg = board.getEggAt(capture.captured_x, capture.captured_y);
-    const opponentColor = getOtherColor(this.color);
-
-    return (
-      capturedEgg &&
-      capturedEgg.color === opponentColor &&
-      (board.grid[capture.x][capture.y] === null ||
-        (capture.x === this.x_pos && capture.y === this.y_pos))
-    );
-  }
 }
+
+const boardToPosition = (currentBoard) => ({
+  grid: currentBoard.grid.map((row) =>
+    row.map((egg) =>
+      egg
+        ? {
+            id: egg.id,
+            color: egg.color,
+            isKing: egg.is_king,
+          }
+        : null
+    )
+  ),
+});
+
+const getRuleSettings = (source) => ({
+  game_mode: source.game_mode,
+  force_capture: source.force_capture,
+  win_by_capturing_all: source.win_by_capturing_all,
+  win_by_promotion: source.win_by_promotion,
+  allow_backwards: source.allow_backwards,
+});
+
+const cloneSteps = (steps) =>
+  steps.map((step) => ({
+    ...step,
+    captured: step.captured ? { ...step.captured } : null,
+  }));
 
 class Board {
   constructor() {
@@ -492,19 +416,17 @@ class Board {
       .fill()
       .map(() => Array(MAX_COLS).fill(null));
 
-    // initialize the board with eggs
-    for (let i = 0; i < NUM_EGGS; i++) {
-      let x_pos = Math.floor(i / MAX_COLS);
-      let y_pos = i % MAX_COLS;
-
-      let whiteEgg = reactive(new Egg("black", x_pos, y_pos));
-      this.eggs.push(whiteEgg);
-      this.grid[x_pos][y_pos] = whiteEgg;
-
-      x_pos = MAX_ROWS - Math.floor(i / MAX_COLS) - 1;
-      let blackEgg = reactive(new Egg("white", x_pos, y_pos));
-      this.eggs.push(blackEgg);
-      this.grid[x_pos][y_pos] = blackEgg;
+    const initial = createInitialPosition();
+    for (let x = 0; x < MAX_ROWS; x++) {
+      for (let y = 0; y < MAX_COLS; y++) {
+        const piece = initial.grid[x][y];
+        if (!piece) continue;
+        const egg = reactive(
+          new Egg(piece.color, x, y, piece.id)
+        );
+        this.eggs.push(egg);
+        this.grid[x][y] = egg;
+      }
     }
   }
 
@@ -528,33 +450,10 @@ class Board {
   }
 
   /**
-   * Build the step-by-step path of a move.
-   * @returns {Array} - Array of steps with from/to coords and captured egg info
+   * Apply explicit move steps to the reactive UI state without doing any
+   * rule/coordinate math. Shared by human and AI moves.
    */
-  getMoveSteps(egg, newX, newY) {
-    const move = egg.available_moves[newX][newY];
-
-    if (!Array.isArray(move)) {
-      return [
-        {
-          fromX: egg.x_pos,
-          fromY: egg.y_pos,
-          toX: newX,
-          toY: newY,
-          captured: null,
-        },
-      ];
-    }
-
-    return move.map((step) => ({
-      ...step,
-      captured: step.captured ? { ...step.captured } : null,
-    }));
-  }
-
-  moveEgg(egg, newX, newY) {
-    const steps = this.getMoveSteps(egg, newX, newY);
-
+  moveEggBySteps(egg, steps) {
     for (const step of steps) {
       this.grid[step.fromX][step.fromY] = null;
 
@@ -584,20 +483,9 @@ class Board {
 
   /**
    * Compact key for the current board position plus side to move.
-   * Each row is 5 chars, rows separated by "/". Pieces: "." empty,
-   * "w"/"b" normal eggs, "W"/"B" kings. Suffix is side to move.
    */
-  getPositionKey(player = currentPlayer.value) {
-    const rows = this.grid.map((row) =>
-      row
-        .map((egg) => {
-          if (!egg) return ".";
-          const color = egg.color === "white" ? "w" : "b";
-          return egg.is_king ? color.toUpperCase() : color;
-        })
-        .join("")
-    );
-    return `${rows.join("/")} ${player === "white" ? "w" : "b"}`;
+  getPositionKey(player) {
+    return getPositionKey(boardToPosition(this), player);
   }
 
   recordMove(steps, nextPlayer) {
@@ -628,8 +516,8 @@ class Board {
       .length;
   }
 
-  promoteIfNeeded(egg) {
-    if (settings.value.game_mode !== "king") return false;
+  promoteIfNeeded(egg, ruleSettings) {
+    if (ruleSettings.game_mode !== "king") return false;
     if (egg.is_king) return false;
 
     const backRank = egg.color === "white" ? 0 : MAX_ROWS - 1;
@@ -641,111 +529,191 @@ class Board {
   }
 
   /**
-   * Calculate all possible moves for the current player
-   * @returns {Object} - Object containing the total number of available moves and captures
+   * Snapshot the reactive board, ask the pure engine for legal moves, and
+   * mirror them into each egg's available_moves for rendering/selection.
    */
-  calculateAllPossibleMoves() {
-    let total_moves = 0;
-    let total_captures = 0;
-    for (let egg of this.eggs) {
-      if (egg.color === currentPlayer.value) {
-        const { moves_count, captures_count } = egg.getAvailableMoves();
-        total_moves += moves_count;
-        total_captures += captures_count;
+  syncLegalMoves(color, ruleSettings) {
+    for (const egg of this.eggs) {
+      egg.resetAvailableMoves();
+    }
+
+    const position = boardToPosition(this);
+    const legalMoves = generateLegalMoves(position, ruleSettings, color);
+
+    for (const move of legalMoves) {
+      const egg = this.getEggAt(move.fromX, move.fromY);
+      if (!egg) continue;
+      const existing = egg.available_moves[move.toX][move.toY];
+
+      if (move.isCapture) {
+        const steps = cloneSteps(move.steps);
+        if (!Array.isArray(existing) || existing.length < steps.length) {
+          egg.available_moves[move.toX][move.toY] = steps;
+        }
+      } else if (!Array.isArray(existing)) {
+        egg.available_moves[move.toX][move.toY] = 1;
       }
     }
 
-    // delete all available moves if force capture is enabled and there are captures available
-    if (settings.value.force_capture && total_captures > 0) {
-      for (let egg of this.eggs) {
-        if (egg.color === currentPlayer.value) {
-          egg.available_moves = egg.available_moves.map((row) =>
-            row.map((cell) => (cell === 1 ? null : cell))
-          );
-        }
-      }
+    let total_moves = 0;
+    let total_captures = 0;
+    for (const egg of this.eggs) {
+      if (egg.color !== color || egg.is_captured) continue;
+      const { moves_count, captures_count } = egg.getMoveAndCaptureCount();
+      total_moves += moves_count;
+      total_captures += captures_count;
     }
 
     return { total_moves, total_captures };
   }
 
-  checkForWinner() {
-    if (settings.value.game_mode === "king") {
-      return null;
-    }
-
-    let whiteEggs = this.eggs.filter(
-      (egg) => egg.color === "white" && !egg.is_captured
-    );
-    let blackEggs = this.eggs.filter(
-      (egg) => egg.color === "black" && !egg.is_captured
-    );
-
-    if (settings.value.win_by_capturing_all) {
-      if (whiteEggs.length === 0) {
-        return "black";
-      } else if (blackEggs.length === 0) {
-        return "white";
-      }
-    } else if (settings.value.win_by_promotion) {
-      for (let egg of whiteEggs) {
-        if (egg.x_pos === 0) {
-          return "white";
-        }
-      }
-      for (let egg of blackEggs) {
-        if (egg.x_pos === MAX_ROWS - 1) {
-          return "black";
-        }
-      }
-    }
-    return null;
+  /**
+   * Calculate all possible moves for a player (kept for callers that need
+   * the legacy count shape).
+   */
+  calculateAllPossibleMoves(player, ruleSettings) {
+    return this.syncLegalMoves(player, ruleSettings);
   }
 }
 
 let board = reactive(new Board());
 let currentPlayer = ref("white");
 let winner = ref(null);
+let drawOffer = ref(null);
+let drawAgreed = ref(false);
 
-const playerNames = reactive({
-  white: "Player 1",
-  black: "Player 2",
+const aiColor = computed(() =>
+  getOtherColor(settings.value.human_color ?? "white")
+);
+
+const isBoardFlipped = computed(
+  () =>
+    settings.value.opponent === "ai" && settings.value.human_color === "black"
+);
+
+const displayGrid = computed(() => {
+  const grid = board.grid;
+  if (!isBoardFlipped.value) {
+    return grid.map((row, x) => row.map((egg, y) => ({ x, y, egg })));
+  }
+  return grid
+    .map((row, x) => row.map((egg, y) => ({ x, y, egg })))
+    .reverse()
+    .map((row) => row.reverse());
+});
+
+const playerNames = computed(() => {
+  const aiName = `AI (${AI_DIFFICULTY_LABELS[settings.value.ai_difficulty] ?? "Easy"})`;
+  if (settings.value.opponent !== "ai") {
+    return { white: "Player 1", black: "Player 2" };
+  }
+  return {
+    white: aiColor.value === "white" ? aiName : "Player 1",
+    black: aiColor.value === "black" ? aiName : "Player 1",
+  };
 });
 
 let isContainerShaking = ref(false);
 
 let settings = ref({
-  game_mode: "simple",
-  force_capture: false,
+  opponent: "ai",
+  human_color: "white",
+  ai_difficulty: "medium",
+  game_mode: "king",
+  force_capture: true,
   win_by_capturing_all: false,
   win_by_promotion: true,
   allow_backwards: false,
 });
 
 let is_new_game_modal_open = ref(false);
+let is_resign_modal_open = ref(false);
+let resigningColor = ref(null);
 
 const newGameSettings = reactive({
-  game_mode: "simple",
-  force_capture: false,
+  opponent: "ai",
+  human_color: "white",
+  ai_difficulty: "medium",
+  game_mode: "king",
+  force_capture: true,
   allow_backwards: false,
 });
 
-const openNewGameModal = () => {
+const copyMatchSettingsToForm = () => {
+  newGameSettings.opponent = settings.value.opponent;
+  newGameSettings.human_color = settings.value.human_color;
+  newGameSettings.ai_difficulty = settings.value.ai_difficulty;
   newGameSettings.game_mode = settings.value.game_mode;
   newGameSettings.force_capture = settings.value.force_capture;
   newGameSettings.allow_backwards = settings.value.allow_backwards;
+};
+
+const openNewGameModal = () => {
+  cancelPendingAi();
+  is_resign_modal_open.value = false;
+  resigningColor.value = null;
+  copyMatchSettingsToForm();
   is_new_game_modal_open.value = true;
+};
+
+const openResignConfirm = (color) => {
+  if (winner.value || is_new_game_modal_open.value) return;
+  cancelPendingAi();
+  resigningColor.value = color;
+  is_resign_modal_open.value = true;
+};
+
+const closeResignConfirm = () => {
+  is_resign_modal_open.value = false;
+  resigningColor.value = null;
+  maybeScheduleAiMove();
+};
+
+const confirmResign = () => {
+  const color = resigningColor.value;
+  is_resign_modal_open.value = false;
+  resigningColor.value = null;
+  if (!color || winner.value) return;
+  cancelPendingAi();
+  drawOffer.value = null;
+  winner.value = getOtherColor(color);
+  cancelAnimations();
+};
+
+const endDrawByAgreement = () => {
+  drawOffer.value = null;
+  drawAgreed.value = true;
+  winner.value = "draw";
+};
+
+const offerDraw = (color) => {
+  if (winner.value || is_new_game_modal_open.value) return;
+  if (is_resign_modal_open.value) return;
+  if (drawOffer.value === color) return;
+  if (drawOffer.value && drawOffer.value !== color) {
+    cancelPendingAi();
+    endDrawByAgreement();
+    cancelAnimations();
+    return;
+  }
+  drawOffer.value = color;
+  maybeScheduleAiMove();
 };
 
 const closeNewGameModal = () => {
   is_new_game_modal_open.value = false;
+  maybeScheduleAiMove();
 };
 
 const startNewGame = () => {
+  cancelPendingAi();
+  is_new_game_modal_open.value = false;
+  settings.value.opponent = newGameSettings.opponent;
+  settings.value.human_color = newGameSettings.human_color;
+  settings.value.ai_difficulty = newGameSettings.ai_difficulty;
   settings.value.game_mode = newGameSettings.game_mode;
   settings.value.force_capture = newGameSettings.force_capture;
   settings.value.allow_backwards = newGameSettings.allow_backwards;
-  closeNewGameModal();
   restartGame();
 };
 
@@ -900,17 +868,201 @@ const cancelAnimations = () => {
   capturedPieces.value = [];
 };
 
+/* ================================ AI TURN ================================ */
+
+const AI_TURN_DELAY = 300;
+
+let aiGeneration = 0;
+let aiTimer = null;
+const isAiThinking = ref(false);
+
+const isAiTurn = () =>
+  settings.value.opponent === "ai" &&
+  currentPlayer.value === aiColor.value &&
+  !winner.value &&
+  !is_new_game_modal_open.value &&
+  !is_resign_modal_open.value;
+
+const cancelPendingAi = () => {
+  aiGeneration++;
+  if (aiTimer !== null) {
+    clearTimeout(aiTimer);
+    aiTimer = null;
+  }
+  isAiThinking.value = false;
+};
+
+const runAiTurn = async (generation) => {
+  const position = boardToPosition(board);
+  const ruleSettings = getRuleSettings(settings.value);
+  const historyKeys = board.move_history.map((entry) => entry.position);
+  const difficulty = settings.value.ai_difficulty;
+  const color = aiColor.value;
+  const shouldCancel = () => generation !== aiGeneration;
+
+  try {
+    if (drawOffer.value && drawOffer.value !== color) {
+      let acceptDraw = false;
+      try {
+        acceptDraw = await shouldAiAcceptDraw({
+          position,
+          ruleSettings,
+          aiColor: color,
+          difficulty,
+          historyKeys,
+          shouldCancel,
+        });
+      } catch (error) {
+        console.error("AI draw evaluation failed", error);
+      }
+
+      if (generation !== aiGeneration) return;
+      if (acceptDraw) {
+        if (winner.value) return;
+        endDrawByAgreement();
+        return;
+      }
+    }
+
+    let move = null;
+    try {
+      move = await chooseAiMove({
+        position,
+        ruleSettings,
+        aiColor: color,
+        difficulty,
+        historyKeys,
+        shouldCancel,
+      });
+    } catch (error) {
+      console.error("AI search failed", error);
+    }
+
+    if (generation !== aiGeneration) return;
+    if (!move) return;
+    if (!isAiTurn() || isMoveAnimating.value || winner.value) return;
+
+    const egg = board.getEggAt(move.fromX, move.fromY);
+    if (!egg || egg.color !== color) return;
+    performMove(egg, move);
+  } finally {
+    if (generation === aiGeneration) {
+      isAiThinking.value = false;
+    }
+  }
+};
+
+const maybeScheduleAiMove = () => {
+  if (!isAiTurn()) return;
+  if (isAiThinking.value || aiTimer !== null) return;
+  if (isMoveAnimating.value) return;
+
+  const generation = aiGeneration;
+  isAiThinking.value = true;
+  aiTimer = setTimeout(() => {
+    aiTimer = null;
+    if (generation !== aiGeneration) return;
+    if (!isAiTurn() || isMoveAnimating.value) {
+      if (generation === aiGeneration) {
+        isAiThinking.value = false;
+      }
+      return;
+    }
+    runAiTurn(generation);
+  }, AI_TURN_DELAY);
+};
+
+/* ============================ TURN PIPELINE ============================= */
+
+const buildMoveFromAvailable = (egg, toX, toY) => {
+  const available = egg.available_moves[toX][toY];
+  if (!available) return null;
+
+  const isCapture = Array.isArray(available);
+  const steps = isCapture
+    ? cloneSteps(available)
+    : [
+        {
+          fromX: egg.x_pos,
+          fromY: egg.y_pos,
+          toX,
+          toY,
+          captured: null,
+        },
+      ];
+
+  return {
+    fromX: egg.x_pos,
+    fromY: egg.y_pos,
+    toX,
+    toY,
+    steps,
+    isCapture,
+    promotions: 0,
+  };
+};
+
+/**
+ * Single shared move pipeline for human and AI moves:
+ * board apply -> promotion -> history -> animation -> outcome -> next turn.
+ */
+const performMove = (egg, move) => {
+  if (drawOffer.value && drawOffer.value !== egg.color) {
+    drawOffer.value = null;
+  }
+  const steps = cloneSteps(move.steps);
+  const ruleSettings = getRuleSettings(settings.value);
+
+  board.moveEggBySteps(egg, steps);
+  board.promoteIfNeeded(egg, ruleSettings);
+  const nextPlayer = getOtherColor(currentPlayer.value);
+  const entry = board.recordMove(steps, nextPlayer);
+  animateMoveSteps(egg, steps);
+
+  const nextPosition = boardToPosition(board);
+  const historyKeys = board.move_history.map((item) => item.position);
+  const outcome = resolveMoveOutcome({
+    position: nextPosition,
+    previousSide: currentPlayer.value,
+    move: { ...move, steps },
+    ruleSettings,
+    historyKeys,
+    nextPositionKey: entry.position,
+  });
+
+  if (outcome.winner) {
+    if (outcome.winner === "draw") {
+      console.log("Draw by repetition");
+    }
+    winner.value = outcome.winner;
+    return;
+  }
+
+  currentPlayer.value = nextPlayer;
+  board.calculateAllPossibleMoves(nextPlayer, ruleSettings);
+  maybeScheduleAiMove();
+};
+
 // recalculate available moves when the settings change
 watch(
   settings,
   () => {
-    board.calculateAllPossibleMoves();
+    const ruleSettings = getRuleSettings(settings.value);
+    board.calculateAllPossibleMoves(currentPlayer.value, ruleSettings);
+    maybeScheduleAiMove();
   },
   { deep: true }
 );
 
+watch(isMoveAnimating, (animating) => {
+  if (!animating) {
+    maybeScheduleAiMove();
+  }
+});
+
 const handleCellClick = (rowIndex, colIndex) => {
   if (winner.value || isMoveAnimating.value) return;
+  if (isAiTurn() || isAiThinking.value) return;
 
   const selected_egg = board.getEggAt(rowIndex, colIndex);
 
@@ -920,34 +1072,9 @@ const handleCellClick = (rowIndex, colIndex) => {
   ) {
     // MAKING A MOVE
     const eggToMove = board.selected_egg;
-    const steps = board.moveEgg(eggToMove, rowIndex, colIndex);
-    board.promoteIfNeeded(eggToMove);
-    const nextPlayer = getOtherColor(currentPlayer.value);
-    const entry = board.recordMove(steps, nextPlayer);
-    animateMoveSteps(eggToMove, steps);
-
-    // check for winner
-    let possible_winner = board.checkForWinner();
-    if (possible_winner) {
-      winner.value = possible_winner;
-      return;
-    }
-
-    if (board.countPositionOccurrences(entry.position) >= 3) {
-      winner.value = "draw";
-      console.log("Draw by repetition");
-      return;
-    }
-
-    currentPlayer.value = nextPlayer;
-
-    // calculate all moves of the next player
-    let { total_moves, total_captures } = board.calculateAllPossibleMoves();
-
-    // declare winner if the other player has no moves left
-    if (total_moves + total_captures === 0) {
-      winner.value = currentPlayer.value === "white" ? "black" : "white";
-      return;
+    const move = buildMoveFromAvailable(eggToMove, rowIndex, colIndex);
+    if (move) {
+      performMove(eggToMove, move);
     }
   } else if (board.selected_egg) {
     const clicked_selected_egg = selected_egg === board.selected_egg;
@@ -968,24 +1095,27 @@ const handleCellClick = (rowIndex, colIndex) => {
 };
 
 const restartGame = () => {
+  cancelPendingAi();
   cancelAnimations();
   board.reset();
   currentPlayer.value = "white";
   winner.value = null;
-  board.calculateAllPossibleMoves();
+  drawOffer.value = null;
+  drawAgreed.value = false;
+  is_resign_modal_open.value = false;
+  resigningColor.value = null;
+  board.calculateAllPossibleMoves(
+    currentPlayer.value,
+    getRuleSettings(settings.value)
+  );
+  maybeScheduleAiMove();
   console.log("New game started");
 };
 
-const checkIfCoordInBoard = (coords) => {
-  return (
-    coords.x >= 0 && coords.x < MAX_ROWS && coords.y >= 0 && coords.y < MAX_COLS
-  );
-};
-
-const getOtherColor = (color) => (color === "white" ? "black" : "white");
-
 const getResultLabel = (color) => {
-  if (winner.value === "draw") return "Draw by repetition";
+  if (winner.value === "draw") {
+    return drawAgreed.value ? "Draw agreed" : "Draw by repetition";
+  }
   if (winner.value === color) return "Winner";
   if (winner.value) return "Defeated";
   return "";
@@ -999,7 +1129,10 @@ const shakeContainer = () => {
 };
 
 // ================================ GAME START ================================
-board.calculateAllPossibleMoves();
+board.calculateAllPossibleMoves(
+  currentPlayer.value,
+  getRuleSettings(settings.value)
+);
 </script>
 
 <style scoped>
@@ -1036,8 +1169,29 @@ button:hover {
   height: 90vh;
 }
 
+.player-top {
+  order: 0;
+}
+
 .tray-container {
   position: relative;
+  order: 1;
+}
+
+.player-bottom {
+  order: 2;
+}
+
+.container > button {
+  order: 3;
+}
+
+.container.flipped .player-top {
+  order: 2;
+}
+
+.container.flipped .player-bottom {
+  order: 0;
 }
 
 .tray {
@@ -1181,6 +1335,34 @@ button:hover {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.player-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.player-actions button {
+  width: auto;
+  margin: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.player-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.draw-button.active {
+  background-color: #6bb3ff;
+  border-color: #d4ebff;
+  color: #071a2f;
+  box-shadow: 0 0 12px rgba(107, 179, 255, 0.9);
 }
 
 .player-name {
@@ -1279,11 +1461,57 @@ button:hover {
   color: #f1f7ff;
 }
 
+.color-selector {
+  display: flex;
+  gap: 10px;
+}
+
+.color-selector .color-option {
+  flex: 1;
+  width: auto;
+  margin: 0;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.color-option.active {
+  background-color: #4a7fbe;
+  border-color: #8fbceb;
+}
+
+.color-swatch {
+  display: block;
+  flex-shrink: 0;
+}
+
 .mode-hint {
   margin: 0;
   color: #9db6d2;
   font-size: 13px;
   line-height: 1.35;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.confirm-actions button {
+  flex: 1;
+  width: auto;
+  margin: 0;
+}
+
+.confirm-resign {
+  background-color: #7d2b2b;
+  border-color: #b64b4b;
+}
+
+.confirm-resign:hover {
+  background-color: #a33a3a;
+  border-color: #d66a6a;
 }
 
 .about-text a {
